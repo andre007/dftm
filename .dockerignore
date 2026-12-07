@@ -6,5 +6,9 @@
 !api/tsconfig.json
 !api/build.mjs
 !api/src/
+!shared/package.json
+!shared/tsconfig.json
+!shared/src/
 api/src/**/*.test.ts
 api/src/**/__tests__/
+shared/src/**/*.test.ts
