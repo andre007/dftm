@@ -4,6 +4,8 @@ import type { TaskRow } from '../db/tables';
 export const testConfig: AppConfig = {
   env: 'test',
   logLevel: 'silent',
+  service: { name: 'tasks-api', version: 'test' },
+  logging: {},
   server: { host: '127.0.0.1', port: 0 },
   cors: { origins: [] },
   db: {

@@ -20,10 +20,11 @@ export const healthRoutes: FastifyPluginAsyncTypebox = (app) => {
     { schema: { response: { 200: ReadinessSchema, 503: ReadinessSchema } } },
     async (request, reply) => {
       try {
-        await app.diContainer.resolve('dbProbe')();
+        await request.diScope.resolve('dbProbe')();
         return { status: 'ok' as const, uptime: uptime(), checks: { db: 'ok' as const } };
       } catch (err) {
-        request.log.warn({ err }, 'readiness check failed: db');
+        // The cause goes to the log only; the response just says "down".
+        request.log.error({ err, 'health.check': 'db' }, 'readiness check failed');
         return reply
           .status(503)
           .send({ status: 'error' as const, uptime: uptime(), checks: { db: 'down' as const } });

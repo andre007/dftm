@@ -17,6 +17,8 @@ describe('loadConfig', () => {
       env: 'development',
       logLevel: 'info',
       server: { host: '0.0.0.0', port: 8080 },
+      service: { name: 'tasks-api', version: 'dev' },
+      logging: {},
       cors: { origins: [] },
       db: {
         host: 'db',

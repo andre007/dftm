@@ -8,6 +8,8 @@ export const envSource =
     Promise.resolve({
       env: env.NODE_ENV,
       logLevel: env.LOG_LEVEL,
+      service: { name: env.SERVICE_NAME, version: env.SERVICE_VERSION },
+      logging: { bodyHmacKey: env.LOG_BODY_HMAC_KEY },
       server: { host: env.HOST, port: env.PORT },
       cors: {
         origins: env.CORS_ORIGINS?.split(',')

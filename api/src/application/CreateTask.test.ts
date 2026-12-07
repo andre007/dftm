@@ -8,6 +8,7 @@ import {
   type TaskRepo,
 } from '../domain/task';
 import { CreateTask } from './CreateTask';
+import type { Logger } from './logger';
 
 const created: Task = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -17,12 +18,15 @@ const created: Task = {
 };
 
 let createTask: jest.Mock<TaskRepo['createTask']>;
+let logger: { [K in keyof Logger]: jest.Mock<Logger[K]> };
 let useCase: CreateTask;
 
 beforeEach(() => {
   createTask = jest.fn<TaskRepo['createTask']>().mockResolvedValue(created);
+  logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   useCase = new CreateTask({
     taskRepository: { createTask, getTasks: jest.fn<TaskRepo['getTasks']>() },
+    logger,
   });
 });
 
@@ -38,6 +42,18 @@ describe('CreateTask', () => {
   it('stores the task and returns what the repository created', async () => {
     await expect(useCase.execute({ title: 'Write the README' })).resolves.toBe(created);
     expect(stored()).toEqual({ title: 'Write the README' });
+  });
+
+  it('logs the created task id, never its content', async () => {
+    await useCase.execute({ title: 'Write the README' });
+
+    expect(logger.info).toHaveBeenCalledWith({ 'task.id': created.id }, 'task created');
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain('README');
+  });
+
+  it('logs nothing when the task is rejected', async () => {
+    await expect(useCase.execute({ title: '' })).rejects.toThrow(TaskValidationError);
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   describe('input whitelist', () => {

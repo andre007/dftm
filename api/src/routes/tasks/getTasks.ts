@@ -12,7 +12,7 @@ export const getTasksRoute: FastifyPluginAsyncTypebox = (app) => {
     },
     async (request, reply) => {
       const { limit, nextToken } = request.query;
-      const page = await app.diContainer.resolve('getTasks').execute(limit, nextToken);
+      const page = await request.diScope.resolve('getTasks').execute(limit, nextToken);
       if (page.nextToken) {
         void reply.header(NEXT_TOKEN_HEADER, page.nextToken);
       }

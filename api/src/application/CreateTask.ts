@@ -6,9 +6,11 @@ import {
   titleProblem,
 } from '@dftm/shared';
 import { TaskValidationError, type CreateTaskDto, type Task, type TaskRepo } from '../domain/task';
+import type { Logger } from './logger';
 
 interface Dependencies {
   taskRepository: TaskRepo;
+  logger: Logger;
 }
 
 interface TextRule {
@@ -45,20 +47,20 @@ const normalizeText = (value: string, rule: TextRule): string => {
 };
 
 export class CreateTask {
-  constructor({ taskRepository }: Dependencies) {
+  constructor({ taskRepository, logger }: Dependencies) {
     this.taskRepository = taskRepository;
+    this.logger = logger;
   }
 
   private readonly taskRepository: TaskRepo;
+  private readonly logger: Logger;
 
   async execute(input: CreateTaskDto): Promise<Task> {
-    return await this.taskRepository.createTask(this.normalize(input));
+    const task = await this.taskRepository.createTask(this.normalize(input));
+    this.logger.info({ 'task.id': task.id }, 'task created');
+    return task;
   }
 
-  /**
-   * Builds the repository input field by field , so callers can't
-   * set id, createdAt or anything else.
-   */
   private normalize(input: CreateTaskDto): CreateTaskDto {
     const title = normalizeText(input.title, TITLE);
     if (input.description === undefined || input.description === null) {

@@ -91,6 +91,7 @@ describe('GET /tasks', () => {
       statusCode: 400,
       error: 'Bad Request',
       message: 'Invalid nextToken',
+      ref: res.headers['x-request-id'],
     });
   });
 
@@ -104,6 +105,7 @@ describe('GET /tasks', () => {
       statusCode: 500,
       error: 'Internal Server Error',
       message: 'Internal Server Error',
+      ref: res.headers['x-request-id'],
     });
   });
 });
@@ -273,7 +275,9 @@ describe('CORS', () => {
 
   it('when origins are configured, allows them and exposes the token header', async () => {
     await t.app.close();
-    t = await buildTestApp({ ...testConfig, cors: { origins: ['https://ui.example.com'] } });
+    t = await buildTestApp({
+      config: { ...testConfig, cors: { origins: ['https://ui.example.com'] } },
+    });
     t.repo.getTasks.mockResolvedValue({ data: [], nextToken: 'abc' });
 
     const res = await t.app.inject({

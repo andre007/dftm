@@ -11,7 +11,7 @@ export const createTaskRoute: FastifyPluginAsyncTypebox = (app) => {
       },
     },
     async (request, reply) => {
-      const task = await app.diContainer.resolve('createTask').execute(request.body);
+      const task = await request.diScope.resolve('createTask').execute(request.body);
       return reply.status(201).send(task);
     },
   );

@@ -84,5 +84,9 @@ export const ErrorSchema = Type.Object({
   statusCode: Type.Integer(),
   error: Type.String(),
   message: Type.String(),
+  /** Request id, also in the X-Request-Id header. Show it to users so a complaint maps to a log line. */
+  ref: Type.String(),
 });
+
+export const REQUEST_ID_HEADER = 'x-request-id';
 export type ApiError = Static<typeof ErrorSchema>;
