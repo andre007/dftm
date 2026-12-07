@@ -1,0 +1,182 @@
+# Release on every push to main (that is, every merged PR):
+#   ci ─────────────────────────────┐
+#   prepare ─► publish (image + UI) ─┴─► migrate ─► deploy (CDK, UI, smoke test) ─► tag
+# CI and publishing run side by side, to save time. Nothing reaches production unless CI
+# passes: migrations wait for both. If the deploy or its smoke test fails, the previous
+# release is redeployed automatically and no tag is created.
+#
+# AWS steps run only when the `production` environment has DEPLOY_ENABLED=true; until the
+# CDK stack exists, a release is CI + tag. See docs/ci-cd.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Releases go out one at a time, in order. Never cancel one half-way.
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      previous_tag: ${{ steps.tag.outputs.previous_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Tags are created only after a successful deploy, so the newest one is the release
+      # running in production: the rollback target if this one fails.
+      - name: Choose the release tag
+        id: tag
+        run: |
+          echo "tag=v$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$(git tag --list 'v*' --sort=-creatordate | head -n 1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: prepare
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v4
+
+      # The image is tagged with the release tag (what deploys use) and the commit SHA (to
+      # trace a running task back to its commit). Same build as in CI, served from the cache.
+      - name: Build and push the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: api/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ env.TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+          build-args: SERVICE_VERSION=${{ env.TAG }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Build the UI
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build --workspace web
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+
+      # Each release keeps its own copy of the UI, so a rollback is a copy, not a rebuild.
+      # Hashed assets are immutable; index.html must always be revalidated.
+      - name: Upload the UI
+        run: |
+          dest="s3://${{ vars.WEB_BUCKET }}/releases/${TAG}"
+          aws s3 sync web/dist "$dest" --exclude index.html \
+            --cache-control 'public, max-age=31536000, immutable'
+          aws s3 cp web/dist/index.html "$dest/index.html" --cache-control 'no-cache'
+
+  migrate:
+    # The gate: a failing check stops the release here, before production is touched. The
+    # image and UI already uploaded for this tag are never deployed.
+    needs: [ci, prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # Only for the registry address (job outputs can't carry it: the account id is masked).
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Forward-only, backward-compatible migrations (docs/ci-cd.md), run before the new code
+      # with the new image, as a one-off task inside the VPC next to the database.
+      - name: Run migrations
+        run: .github/scripts/run-migrations.sh
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.prepare.outputs.tag }}
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          TASK_FAMILY: ${{ vars.MIGRATION_TASK_FAMILY }}
+          NETWORK_CONFIGURATION: ${{ vars.MIGRATION_NETWORK_CONFIGURATION }}
+
+  deploy:
+    needs: [prepare, migrate]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+
+  rollback:
+    needs: [prepare, deploy]
+    if: ${{ failure() && needs.deploy.result == 'failure' && needs.prepare.outputs.previous_tag != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.prepare.outputs.previous_tag }}
+
+  tag:
+    needs: [ci, prepare, deploy]
+    # Runs after a successful deploy, or when deploys are disabled (the AWS jobs are skipped).
+    # Never after a failure anywhere above.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the release tag
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "Release $TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "Released **$TAG** ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
