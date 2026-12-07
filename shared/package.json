@@ -1,0 +1,17 @@
+{
+  "name": "@dftm/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API contract shared by api and web: limits, text rules, TypeBox schemas and types. Pure: no Node, DOM or server imports.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "typebox": "^1.4.8"
+  }
+}

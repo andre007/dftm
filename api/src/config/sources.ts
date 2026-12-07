@@ -9,6 +9,11 @@ export const envSource =
       env: env.NODE_ENV,
       logLevel: env.LOG_LEVEL,
       server: { host: env.HOST, port: env.PORT },
+      cors: {
+        origins: env.CORS_ORIGINS?.split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      },
       db: {
         host: env.DB_HOST,
         port: env.DB_PORT,
@@ -19,4 +24,3 @@ export const envSource =
         pool: { min: env.DB_POOL_MIN, max: env.DB_POOL_MAX },
       },
     });
-

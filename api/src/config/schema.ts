@@ -5,12 +5,24 @@ export const ConfigSchema = Type.Object({
     default: 'development',
   }),
   logLevel: Type.Union(
-    ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'].map((l) => Type.Literal(l)),
+    [
+      Type.Literal('fatal'),
+      Type.Literal('error'),
+      Type.Literal('warn'),
+      Type.Literal('info'),
+      Type.Literal('debug'),
+      Type.Literal('trace'),
+      Type.Literal('silent'),
+    ],
     { default: 'info' },
   ),
   server: Type.Object({
     host: Type.String({ default: '0.0.0.0' }),
     port: Type.Integer({ minimum: 1, maximum: 65535, default: 3000 }),
+  }),
+  cors: Type.Object({
+    // Empty (default): CORS is off and only same-origin browsers can call the API.
+    origins: Type.Array(Type.String({ minLength: 1 }), { default: [] }),
   }),
   db: Type.Object({
     host: Type.String({ minLength: 1 }),
