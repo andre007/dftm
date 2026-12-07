@@ -1,0 +1,10 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!api/package.json
+!api/tsconfig.json
+!api/build.mjs
+!api/src/
+api/src/**/*.test.ts
+api/src/**/__tests__/
