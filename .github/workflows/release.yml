@@ -1,12 +1,8 @@
-# Release on every push to main (that is, every merged PR):
-#   ci ─────────────────────────────┐
-#   prepare ─► publish (image + UI) ─┴─► migrate ─► deploy (CDK, UI, smoke test) ─► tag
-# CI and publishing run side by side, to save time. Nothing reaches production unless CI
-# passes: migrations wait for both. If the deploy or its smoke test fails, the previous
-# release is redeployed automatically and no tag is created.
-#
-# AWS steps run only when the `production` environment has DEPLOY_ENABLED=true; until the
-# CDK stack exists, a release is CI + tag. See docs/ci-cd.md.
+# Release on every push to main (every merged PR):
+#   ci, prepare ─► publish (image + UI) ─► migrate ─► deploy (CDK, UI, smoke test) ─► tag
+# A failed deploy leaves no tag; the ECS circuit breaker keeps the previous tasks serving,
+# and Deploy can be run by hand with any earlier tag.
+# AWS steps run only when the `production` environment has DEPLOY_ENABLED=true.
 name: Release
 
 on:
@@ -29,23 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
-      previous_tag: ${{ steps.tag.outputs.previous_tag }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # Tags are created only after a successful deploy, so the newest one is the release
-      # running in production: the rollback target if this one fails.
       - name: Choose the release tag
         id: tag
-        run: |
-          echo "tag=v$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "previous_tag=$(git tag --list 'v*' --sort=-creatordate | head -n 1)" >> "$GITHUB_OUTPUT"
+        run: echo "tag=v$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
   publish:
-    needs: prepare
+    needs: [ci, prepare]
     if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -74,8 +60,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # The image is tagged with the release tag (what deploys use) and the commit SHA (to
-      # trace a running task back to its commit). Same build as in CI, served from the cache.
+      # Tagged with the release tag (what deploys use) and the commit SHA.
       - name: Build and push the image
         uses: docker/build-push-action@v7
         with:
@@ -100,8 +85,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build --workspace web
 
-      # Each release keeps its own copy of the UI, so a rollback is a copy, not a rebuild.
-      # Hashed assets are immutable; index.html must always be revalidated.
+      # Each release keeps its own UI copy, so deploying an older tag is a copy, not a rebuild.
       - name: Upload the UI
         run: |
           dest="s3://${WEB_BUCKET_NAME}/releases/${TAG}"
@@ -110,9 +94,7 @@ jobs:
           aws s3 cp web/dist/index.html "$dest/index.html" --cache-control 'no-cache'
 
   migrate:
-    # The gate: a failing check stops the release here, before production is touched. The
-    # image and UI already uploaded for this tag are never deployed.
-    needs: [ci, prepare, publish]
+    needs: [prepare, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -129,7 +111,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # Only for the registry address (job outputs can't carry it: the account id is masked).
+      # For the registry address: job outputs can't carry it (the account id is masked).
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
@@ -137,8 +119,7 @@ jobs:
         id: stack
         run: .github/scripts/stack-outputs.sh
 
-      # Forward-only, backward-compatible migrations (docs/ci-cd.md), run before the new code
-      # with the new image, as a one-off task inside the VPC next to the database.
+      # Forward-only, backward-compatible; run from the new image as a one-off ECS task.
       - name: Run migrations
         run: .github/scripts/run-migrations.sh
         env:
@@ -156,20 +137,9 @@ jobs:
     with:
       tag: ${{ needs.prepare.outputs.tag }}
 
-  rollback:
-    needs: [prepare, deploy]
-    if: ${{ failure() && needs.deploy.result == 'failure' && needs.prepare.outputs.previous_tag != '' }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/deploy.yml
-    with:
-      tag: ${{ needs.prepare.outputs.previous_tag }}
-
   tag:
     needs: [ci, prepare, deploy]
-    # Runs after a successful deploy, or when deploys are disabled (the AWS jobs are skipped).
-    # Never after a failure anywhere above.
+    # After a successful deploy, or when deploys are disabled (the AWS jobs are skipped).
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
