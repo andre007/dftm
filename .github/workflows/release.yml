@@ -68,6 +68,10 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Read the stack outputs
+        id: stack
+        run: .github/scripts/stack-outputs.sh
+
       - uses: docker/setup-buildx-action@v4
 
       # The image is tagged with the release tag (what deploys use) and the commit SHA (to
@@ -79,8 +83,8 @@ jobs:
           file: api/Dockerfile
           push: true
           tags: |
-            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ env.TAG }}
-            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY_NAME }}:${{ env.TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY_NAME }}:${{ github.sha }}
           build-args: SERVICE_VERSION=${{ env.TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -95,14 +99,12 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build --workspace web
-        env:
-          VITE_API_URL: ${{ vars.API_URL }}
 
       # Each release keeps its own copy of the UI, so a rollback is a copy, not a rebuild.
       # Hashed assets are immutable; index.html must always be revalidated.
       - name: Upload the UI
         run: |
-          dest="s3://${{ vars.WEB_BUCKET }}/releases/${TAG}"
+          dest="s3://${WEB_BUCKET_NAME}/releases/${TAG}"
           aws s3 sync web/dist "$dest" --exclude index.html \
             --cache-control 'public, max-age=31536000, immutable'
           aws s3 cp web/dist/index.html "$dest/index.html" --cache-control 'no-cache'
@@ -131,15 +133,19 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Read the stack outputs
+        id: stack
+        run: .github/scripts/stack-outputs.sh
+
       # Forward-only, backward-compatible migrations (docs/ci-cd.md), run before the new code
       # with the new image, as a one-off task inside the VPC next to the database.
       - name: Run migrations
         run: .github/scripts/run-migrations.sh
         env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.prepare.outputs.tag }}
-          CLUSTER: ${{ vars.ECS_CLUSTER }}
-          TASK_FAMILY: ${{ vars.MIGRATION_TASK_FAMILY }}
-          NETWORK_CONFIGURATION: ${{ vars.MIGRATION_NETWORK_CONFIGURATION }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY_NAME }}:${{ needs.prepare.outputs.tag }}
+          CLUSTER: ${{ env.ECS_CLUSTER_NAME }}
+          TASK_FAMILY: ${{ env.MIGRATION_TASK_FAMILY }}
+          NETWORK_CONFIGURATION: ${{ env.MIGRATION_NETWORK_CONFIGURATION }}
 
   deploy:
     needs: [prepare, migrate]

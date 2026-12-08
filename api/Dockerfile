@@ -32,11 +32,18 @@ FROM ${NODE_IMAGE} AS runtime
 # image scanners see: nothing to exploit or patch.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
     /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
+# RDS presents certificates from Amazon's RDS CAs, which Node doesn't trust out of the box.
+# Pinned by checksum; if AWS publishes a new bundle the build fails here: update the hash with
+#   curl -sS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem | shasum -a 256
+ADD --chmod=644 \
+    --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
+    https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 ARG SERVICE_VERSION=dev
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
-    SERVICE_VERSION=${SERVICE_VERSION}
+    SERVICE_VERSION=${SERVICE_VERSION} \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
 WORKDIR /app
 # esbuild bundles every dependency into these files; source maps keep stack traces readable.
 COPY --from=build --chown=root:root /app/api/dist ./dist
