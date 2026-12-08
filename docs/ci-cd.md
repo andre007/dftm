@@ -94,19 +94,19 @@ Actions → **Deploy** → Run workflow → tag, e.g. `v20261207.42`.
 For that tag, it:
 
 1. Checks that the image (ECR) and the UI (S3) for the tag exist.
-2. Runs `cdk deploy` from the tag's commit, with `imageTag=<tag>`. CDK waits for the ECS
-   service to stabilize. The deployment circuit breaker rolls the service back if new
-   tasks keep failing health checks.
+2. Runs `cdk deploy -c imageTag=<tag>` with the infrastructure code of the branch it runs
+   from (normally `main`). CDK waits for the ECS service to stabilize. The deployment
+   circuit breaker rolls the service back if new tasks keep failing health checks.
 3. Points the site at that release's UI (copy `releases/<tag>/` to `site/`, invalidate
-   `/index.html`; hashed assets never need invalidating).
-4. Smoke-tests `GET /health`.
+   `/` and `/index.html`; hashed assets never need invalidating).
+4. Smoke-tests `GET <AppUrl>/api/health`.
 
 The API goes out before the UI. A new API must keep serving the previous UI; the reverse
 isn't required.
 
-Deploying the infrastructure from the tag's commit means a rollback restores the whole
-release: code, task definition and settings. Stateful resources (the database, buckets) are
-retained by CDK, so an older template never deletes them.
+A rollback changes the code (image and UI), not the infrastructure. Redeploying an old
+tag's CDK template could delete resources added since, so infrastructure changes are rolled
+back with a revert PR instead.
 
 ## Migrations
 
@@ -182,21 +182,14 @@ allowlist, so secrets such as `.env` never reach the build context.
 
 - Optionally, required reviewers (asked once per job that uses the environment: publish,
   migrate, deploy) and deployment branches and tags limited to `main` and `v*`.
-- Variables, filled in from the CDK stack outputs once the infrastructure exists:
+- Variables. Everything else (bucket, repository, cluster, URLs) is read from the stack's
+  outputs at run time:
 
-| Variable                          | Example                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `DEPLOY_ENABLED`                  | `true`. Until it is set, Release runs CI and creates the tag, but skips the AWS steps             |
-| `AWS_REGION`                      | `eu-central-1`                                                                                    |
-| `AWS_ROLE_ARN`                    | `arn:aws:iam::123456789012:role/github-deploy`                                                    |
-| `ECR_REPOSITORY`                  | `tasks-api`                                                                                       |
-| `ECS_CLUSTER`                     | `tasks`                                                                                           |
-| `MIGRATION_TASK_FAMILY`           | `tasks-migrate`                                                                                   |
-| `MIGRATION_NETWORK_CONFIGURATION` | `awsvpcConfiguration={subnets=[subnet-a,subnet-b],securityGroups=[sg-x],assignPublicIp=DISABLED}` |
-| `WEB_BUCKET`                      | `tasks-web-123456789012`                                                                          |
-| `CLOUDFRONT_DISTRIBUTION_ID`      | `E2ABC…`                                                                                          |
-| `API_URL`                         | `https://api.example.com`                                                                         |
-| `WEB_URL`                         | `https://tasks.example.com`                                                                       |
+| Variable         | Value                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `AWS_REGION`     | `eu-north-1`                                                                          |
+| `AWS_ROLE_ARN`   | the `DeployRoleArn` stack output                                                      |
+| `DEPLOY_ENABLED` | `true`. Until it is set, Release runs CI and creates the tag, but skips the AWS steps |
 
 **AWS access goes through OIDC, with no stored keys.** GitHub's OIDC provider is trusted by
 an IAM role whose trust policy only accepts this repository's `production` environment:
@@ -211,5 +204,6 @@ an IAM role whose trust policy only accepts this repository's `production` envir
 ```
 
 The role can push to the ECR repository, write the web bucket, invalidate the distribution,
-register and run the migration task (plus `iam:PassRole` for its roles), and assume the CDK
-bootstrap roles for `cdk deploy`. The infrastructure step will create it in CDK.
+read the stack's outputs, register and run the migration task (plus `iam:PassRole` for its
+roles), and assume the CDK bootstrap roles for `cdk deploy`. The stack creates it, together
+with the OIDC provider (see [infra.md](infra.md)).

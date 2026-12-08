@@ -19,4 +19,3 @@ export const envSource =
         pool: { min: env.DB_POOL_MIN, max: env.DB_POOL_MAX },
       },
     });
-
