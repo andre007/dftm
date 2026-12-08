@@ -60,7 +60,7 @@ export class AppStack extends Stack {
       storageEncrypted: true,
       multiAz: false,
       publiclyAccessible: false,
-      backupRetention: Duration.days(7),
+      backupRetention: Duration.days(1),
       removalPolicy: RemovalPolicy.SNAPSHOT,
     });
     const dbSecret = db.secret!;
@@ -96,7 +96,7 @@ export class AppStack extends Stack {
       cluster,
       cpu: 256,
       memoryLimitMiB: 512,
-      desiredCount: props.imageTag ? 1 : 0,
+      desiredCount: 1,
       taskSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       assignPublicIp: true,
       publicLoadBalancer: true,
@@ -113,6 +113,10 @@ export class AppStack extends Stack {
       circuitBreaker: { enable: true, rollback: true },
       healthCheckGracePeriod: Duration.seconds(30),
     });
+
+    if (!props.imageTag) {
+      (api.service.node.defaultChild as ecs.CfnService).desiredCount = 0;
+    }
     api.targetGroup.configureHealthCheck({
       path: '/live',
       interval: Duration.seconds(15),
