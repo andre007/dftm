@@ -227,7 +227,8 @@ export class AppStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-          'token.actions.githubusercontent.com:sub': `repo:${props.githubRepository}:environment:production`,
+          'token.actions.githubusercontent.com:sub':
+            'repo:andre007@4396231/dftm@1486795326:environment:production',
         },
       }),
     });
