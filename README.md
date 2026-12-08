@@ -1,124 +1,104 @@
-# dftm
+# Tasks: API, UI and AWS deployment
 
-## API notes
+[![Release](https://github.com/andre007/dftm/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/andre007/dftm/actions/workflows/release.yml)
 
-### `GET /tasks`: pagination
+**Live:** [UI](https://d27qx2c322bocw.cloudfront.net/) ·
+[`GET /health`](https://d27qx2c322bocw.cloudfront.net/health). The API is served under `/api`,
+e.g. `https://d27qx2c322bocw.cloudfront.net/api/tasks`; `/health` also answers at the root.
 
-The response body is a plain JSON array of tasks, newest first, as the spec requires.
-Paging is optional and uses response headers, so a plain `GET /tasks` behaves like "list all tasks":
+## Setup
 
-- Without query parameters, up to **100** tasks are returned. 100 is also the most one request can return.
-- `?limit=N` (1–100) asks for a smaller page.
-- If more tasks exist, the response has an `X-Next-Token` header. Send it back as
-  `?nextToken=<value>` to get the next page. On the last page the header is absent.
-- The token is opaque. A malformed one gets `400 Bad Request`.
+Needs Node 22 (`.nvmrc`) and Docker. Docker Compose is the recommended way to run Postgres.
 
-The API is **same-origin by design, so there is no CORS.** In AWS, CloudFront serves the UI and
-the API (under `/api`) from one host; locally the Vite dev server proxies `/api` the same way.
-Browsers never call the API cross-origin, so it sends no `Access-Control-*` headers, which is
-also less to discover. CORS would only come back if another frontend domain had to call it.
-
-## Observability: logging
-
-Principle: **rich inside, opaque outside.** Logs must be enough to diagnose a vague user
-complaint, but nothing the API returns should help someone map or fingerprint it.
-
-### Format
-
-One JSON object per line on stdout (NDJSON), with OpenTelemetry-style field names, so
-CloudWatch Logs Insights, Grafana Loki or Datadog can query fields directly. Where logs are
-shipped is an infra decision (awslogs/FireLens today, an OTel Collector later); the app doesn't change.
-Locally, `npm run dev:api` pretty-prints the same lines.
-
-Two kinds of lines, all carrying the request's `req_id`:
-
-- **Events**, logged where they happen through the request-scoped logger, which the DI
-  container injects (`logger` in the cradle, bound to `request.log`). For example, `CreateTask`
-  logs `{"task.id": "…", "msg": "task created"}`. To find the task, look up the id; to find the
-  request, filter by `req_id`.
-- **One summary line per request**, written when the response is finished, whatever the outcome
-  (`api/src/http/requestLogging.ts`). It is always the last line for that `req_id`:
-
-```json
-{
-  "level": "warn",
-  "time": "2026-12-07T15:48:28.111Z",
-  "msg": "request completed",
-  "service.name": "tasks-api",
-  "service.version": "abc1234",
-  "deployment.environment": "production",
-  "req_id": "18c9d410-…",
-  "http.request.method": "POST",
-  "http.route": "/tasks",
-  "url.path": "/tasks",
-  "http.response.status_code": 400,
-  "duration_ms": 3.12,
-  "http.request.body": {
-    "type": "object",
-    "fields": {
-      "title": {
-        "type": "string",
-        "len": 9,
-        "cp": 9,
-        "ws_edge": false,
-        "cc": 1,
-        "sur": 0,
-        "nfc": true,
-        "visible": true
-      },
-      "description": { "type": "missing" }
-    }
-  },
-  "http.request.body.size": 21,
-  "http.request.body.hmac": "81efc2b6…"
-}
+```bash
+npm ci
+cp .env.example .env                    # fill in POSTGRES_* and the matching DB_*, DB_SSL=false
+docker compose up -d --wait postgres    # or: npm run db:up
+npm run db:migrate
+npm run dev:api                         # API on http://localhost:3000
+npm run dev:web                         # UI on http://localhost:5173, proxies /api to the API
 ```
 
-The `http.request.body*` fields appear only when the status is 4xx or 5xx (see below).
+**Tests:** `npm test` runs every workspace and fails if API coverage drops under 80%. The
+coverage report is at `api/coverage/lcov-report/index.html`.
 
-| Status | Summary level | Event line before the summary                                                               |
-| ------ | ------------- | ------------------------------------------------------------------------------------------- |
-| 2xx    | info          | whatever the use case logs, e.g. `task created` with `task.id`                              |
-| 4xx    | warn          | `request rejected` with `error.kind`, `error.message` (the rule that failed, not the value) |
-| 5xx    | error         | `request failed` with `err: { type, code, message, stack }`                                 |
+**Deployment:** every merge to `main` tests, builds, migrates and deploys; the first deploy
+is one `cdk deploy` from a laptop. See [docs/deployment.md](docs/deployment.md).
 
-A failed readiness probe logs `readiness check failed` with `health.check` and `err`.
+**Assumptions, unfinished work and next steps:** [docs/design-notes.md](docs/design-notes.md).
 
-`LOG_LEVEL` sets the threshold (default `info`).
+## System Architecture
 
-### From a complaint to the log line
+The system diagram is as follows:
 
-- Every response has an `X-Request-Id` header, and every error body has the same value as `ref`.
-  The UI shows it ("Something went wrong, ref 9f1c…"), so a support request comes with the key.
-- An incoming `X-Request-Id` (from the UI or a gateway) is reused only if it's a UUID, so a
-  client can't inject text into log lines.
-- Without a ref, the summary line still lets you filter by time, route and status.
+```mermaid
+flowchart LR
+  browser([Browser]) -->|HTTPS| cf[CloudFront]
+  cf -->|"/*"| s3[(S3: React build)]
+  cf -->|"/api/*, /health + secret header"| alb[ALB]
+  subgraph vpc["VPC (no NAT)"]
+    alb --> api[ECS Fargate: API]
+    api --> db[(RDS Postgres 17<br/>isolated subnets)]
+  end
+  secrets[Secrets Manager] -.->|credentials, keys| api
+  api -.->|JSON logs| cw[CloudWatch Logs]
+  ecr[(ECR)] -.->|image| api
+  subgraph gha[GitHub Actions]
+    ci[CI] --> release[Release]
+  end
+  release -->|"OIDC role: image"| ecr
+  release -->|UI build| s3
+  release -->|"migrate task, cdk deploy"| api
+```
 
-### What is never logged
+- **CloudFront:** the one HTTPS entry for the UI and, under `/api` (plus `/health`), the API.
+  Same origin, so no CORS and no API URL to configure.
+- **S3:** holds the React build, private to CloudFront.
+- **ALB:** a stable origin while tasks come and go; it health-checks `/live` for
+  zero-downtime deploys, and forwards only requests carrying CloudFront's secret header.
+- **ECS Fargate:** runs the API container (Fastify) with no servers to patch, unlike EC2. Its
+  circuit breaker rolls back a release that never gets healthy.
+- **RDS Postgres:** stores tasks. Encrypted, in isolated subnets with no internet route.
+- **Secrets Manager:** database credentials, the log HMAC key and the CloudFront header
+  value, so none sit in code or CI.
+- **CloudWatch Logs:** one JSON line per request, tied by `req_id`
+  ([docs/observability.md](docs/observability.md)).
+- **ECR:** release images, one immutable tag per release.
+- **GitHub Actions:** CI on every push; on `main`, Release runs CI, then image and UI,
+  migrations, deploy and a git tag. It reaches AWS through OIDC, with no stored keys.
+- **No NAT gateway:** it would cost more than the rest of the network. Tasks get a public IP
+  but accept traffic only from the ALB.
 
-Request and response bodies, task titles and descriptions, query strings (they carry
-`nextToken`), credentials and cookies (also redacted as defence in depth), and error fields
-other than type, code, message and stack. For example, Postgres's `detail` can quote row values.
+Fargate was chosen over EC2 for the following reasons:
 
-Instead of the body, a failed request (4xx or 5xx) gets a **fingerprint**: which fields were present and their types,
-lengths in UTF-16 units and in characters, and one flag per rule the API enforces (edge
-whitespace, control characters, lone surrogates, NFC, visible characters). The names of
-unexpected keys are not logged, only their count. That is usually enough to reproduce a
-failure with a test, without reading what the user wrote. With `LOG_BODY_HMAC_KEY` set, a keyed
-hash (HMAC-SHA256) of the body is added as well. It shows whether two requests carried the same
-payload, but can't be reversed or brute-forced without the key. Successful requests skip both,
-so the hashing costs nothing on the normal path.
+1.  Much less operational overhead; rollbacks on a failed deploy come almost out of the box.
+2.  We already operate with containers, so this is almost "we have a task definition".
+3.  Scalability can be addressed easily, as discussed below.
 
-### Not discoverable from outside
+Every successful deployment results in a tag. The tag can later be used to deploy a previous version, which addresses the all too common case of a bug slipping through tests and needing a revert PR.
 
-- 5xx bodies are always `Internal Server Error` plus `ref`: no SQL, codes, stack or library names.
-- 404s are generic and don't echo the method or path.
-- No `Server` or `X-Powered-By` header. The service version appears only in logs.
-- `/health` reports only `ok` or `down` per dependency. The cause goes to the log line.
+### Scaling to 10x traffic
 
-### Future: capturing bodies of failed requests (designed, not built)
+- The API is stateless: ECS autoscaling on CPU and request count, at least 2 tasks in 2 AZs.
+- The database is the limit: a larger instance (maybe even Multi-AZ). Add RDS Proxy when connection growth dictates it. The system is already built so that it can easily be split into command and query instances, and query instances can be configured to hit read-only replicas for `GET /tasks`. Keyset paging keeps every page constant-cost.
+- **Health polling:** every open tab polls `/health`, and we want it to mean "ready to accept
+  requests", not just "online", so it keeps its DB check. To stop that check scaling with
+  users, I would have each task probe the DB in the background every few seconds and make
+  `/health` return the cached result (503 if stale), cache it in CloudFront for about 2 s, and
+  pause polling in hidden tabs in the UI. DB load would then stay constant per task, whatever
+  the traffic.
 
-For crashes the fingerprint can't explain, the full body of **5xx requests only** would be
-written, encrypted with KMS, to a dedicated S3 bucket keyed by `req_id`. The bucket would have
-a 7-day lifecycle rule and a narrow, audited IAM role. The log line would hold only a pointer to
-the object. Access to logs then never means access to user content.
+### Observability
+
+- **Logs** (built): structured JSON in CloudWatch, searchable by `req_id`, which users see as
+  `ref` in errors.
+- **Monitoring:** CloudWatch alarms on ALB 5xx rate, p95 latency, unhealthy hosts and RDS
+  CPU, connections and storage, sent to Slack or PagerDuty.
+- **Errors and traces:** Sentry in the API and UI, tagged with `req_id`; OpenTelemetry
+  traces to X-Ray.
+
+## AI usage
+
+I used Claude for scaffolding, the CDK stack and workflows, tests, and as a reviewer to
+challenge design choices. One of the examples when I corrected AI - the normalization and validation flow of user input
+was tightly coupled with the `CreateTask` use case, without clean way of reusing well tested approach.

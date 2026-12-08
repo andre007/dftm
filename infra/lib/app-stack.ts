@@ -185,6 +185,17 @@ export class AppStack extends Stack {
       ),
     });
 
+    const apiOrigin = new origins.LoadBalancerV2Origin(api.loadBalancer, {
+      protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
+      customHeaders: { [ORIGIN_VERIFY_HEADER]: originVerifyValue },
+    });
+    const apiBehavior = {
+      origin: apiOrigin,
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+      originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+    };
+
     // One URL for the UI and the API: same origin, so no CORS. The CDN caches the UI's hashed
     // assets for a year (they're uploaded as immutable); index.html is revalidated (no-cache).
     const distribution = new cloudfront.Distribution(this, 'Cdn', {
@@ -199,20 +210,20 @@ export class AppStack extends Stack {
       },
       additionalBehaviors: {
         '/api/*': {
-          origin: new origins.LoadBalancerV2Origin(api.loadBalancer, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
-            customHeaders: { [ORIGIN_VERIFY_HEADER]: originVerifyValue },
-          }),
-          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          ...apiBehavior,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
           functionAssociations: [
             {
               function: stripApiPrefix,
               eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
             },
           ],
+        },
+        // GET /health at the root too, as monitors and the assignment call it. Same path on the
+        // API, so no prefix to strip.
+        '/health': {
+          ...apiBehavior,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         },
       },
     });
