@@ -14,10 +14,8 @@ export class GetTasks {
     this.logger = logger;
   }
 
-  
-
   async execute(limit?: number, nextToken?: string): Promise<TasksPage> {
-    const taskPage =  await this.taskRepository.getTasks({
+    const taskPage = await this.taskRepository.getTasks({
       limit: Math.min(limit ?? PAGE_SIZE_MAX, PAGE_SIZE_MAX),
       nextToken,
     });
