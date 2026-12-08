@@ -2,21 +2,9 @@
 
 One CDK stack, `DftmStack` (`infra/`), in `eu-north-1`, deployed by GitHub Actions.
 
-```
-browser ─► CloudFront ─┬─ /*      ─► S3 (React build, private)
-                       └─ /api/*  ─► ALB ─► ECS Fargate (1 task) ─► RDS Postgres 17
-```
-
-- **One URL.** CloudFront serves the UI and the API (under `/api`, stripped by a CloudFront
-  Function), so there's no CORS and no API URL to configure in the UI.
-- **Only CloudFront reaches the API.** CloudFront sends a secret `X-Origin-Verify` header
-  (generated in Secrets Manager); the ALB answers 403 to anything without it.
-- **No NAT gateway.** Tasks run in public subnets and accept traffic only from the ALB. The
-  database is in isolated subnets, encrypted, with credentials in Secrets Manager.
-- **Zero-downtime deploys.** New tasks get traffic once `/live` passes; the ECS circuit
-  breaker rolls back a release whose tasks never get healthy.
-
-Cost: roughly $50–60 a month (ALB, RDS, Fargate, public IPv4).
+The architecture is in the [README](../README.md#system-architecture); decisions and trade-offs in [design-notes.md](design-notes.md). New
+tasks get traffic only once `/live` passes, and the ECS circuit breaker rolls back a release
+whose tasks never get healthy.
 
 ## Pipelines
 
@@ -48,23 +36,24 @@ With the AWS profile `dataforest-ta` (CDK already bootstrapped):
 cd infra && npx cdk deploy --profile dataforest-ta -c initial=true
 ```
 
-This creates everything with the API scaled to zero (no image yet). Then set these
-variables on the GitHub `production` environment, and the next merge to `main` releases:
+This creates everything with the API scaled to zero (no image yet). Then, in the GitHub repo:
 
-| Variable         | Value                      |
-| ---------------- | -------------------------- |
-| `AWS_REGION`     | `eu-north-1`               |
-| `AWS_ROLE_ARN`   | the `DeployRoleArn` output |
-| `DEPLOY_ENABLED` | `true`                     |
+| Where                                                                 | Variable         | Value                      |
+| --------------------------------------------------------------------- | ---------------- | -------------------------- |
+| Environment `production` (Settings → Environments)                    | `AWS_REGION`     | `eu-north-1`               |
+| Environment `production`                                              | `AWS_ROLE_ARN`   | the `DeployRoleArn` output |
+| **Repository** variables (Settings → Secrets and variables → Actions) | `DEPLOY_ENABLED` | `true`                     |
+
+`DEPLOY_ENABLED` must be a repository variable: Release checks it in a job-level `if`, which
+runs before the job attaches its environment. Protect `main` with the required checks
+`verify` and `image`. The next merge to `main` releases.
+
+The deploy role trusts GitHub's immutable OIDC subject,
+`repo:andre007@4396231/dftm@1486795326:environment:production` (owner and repo ids, so it
+survives renames). A fork or a new repo must change it in `infra/lib/app-stack.ts`. CI can't
+fix its own trust, so that change is deployed once from a laptop.
 
 The app is at the `AppUrl` output. Logs are in the `ApiLogGroupName` CloudWatch group.
 Tear down with `npx cdk destroy --profile dataforest-ta`.
 
-## Production next steps
-
-- A domain and ACM certificate, so CloudFront reaches the ALB over HTTPS too.
-- An internal ALB behind CloudFront VPC origins, so the API has no public hostname.
-- WAF on CloudFront.
-- Multi-AZ RDS, two or more tasks, autoscaling.
-- A staging environment deployed before production.
-- Alarms: 5xx rate, p95 latency, unhealthy hosts, RDS CPU and storage.
+Production next steps are in [design-notes.md](design-notes.md#production-next-steps).
