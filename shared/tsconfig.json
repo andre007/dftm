@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // No Node or DOM types: anything platform-specific fails to compile here.
+    "types": []
+  },
+  "include": ["src"]
+}

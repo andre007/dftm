@@ -5,9 +5,27 @@ export const ConfigSchema = Type.Object({
     default: 'development',
   }),
   logLevel: Type.Union(
-    ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'].map((l) => Type.Literal(l)),
+    [
+      Type.Literal('fatal'),
+      Type.Literal('error'),
+      Type.Literal('warn'),
+      Type.Literal('info'),
+      Type.Literal('debug'),
+      Type.Literal('trace'),
+      Type.Literal('silent'),
+    ],
     { default: 'info' },
   ),
+  service: Type.Object({
+    // Distinguishes deployables in logs (e.g. tasks-queries vs tasks-commands later).
+    name: Type.String({ minLength: 1, default: 'tasks-api' }),
+    // Set by CI (e.g. the git SHA). Logged only; never sent to clients.
+    version: Type.String({ minLength: 1, default: 'dev' }),
+  }),
+  logging: Type.Object({
+    // Secret key for the request body HMAC in logs. Unset: no hash is logged.
+    bodyHmacKey: Type.Optional(Type.String({ minLength: 16 })),
+  }),
   server: Type.Object({
     host: Type.String({ default: '0.0.0.0' }),
     port: Type.Integer({ minimum: 1, maximum: 65535, default: 3000 }),

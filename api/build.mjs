@@ -35,3 +35,18 @@ await build({
   ],
   logLevel: 'info',
 });
+
+// Migrations stay separate files, as knex expects: dist/migrate.js finds them in
+// dist/migrations, like the knex CLI finds the .ts sources in development. Each one only
+// imports knex's types, so there is nothing to bundle. `.mjs` so Node and knex load them as
+// ES modules whatever the surrounding package.json says.
+await build({
+  entryPoints: ['src/db/migrations/*.ts'],
+  outdir: 'dist/migrations',
+  outExtension: { '.js': '.mjs' },
+  bundle: false,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  logLevel: 'info',
+});

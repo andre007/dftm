@@ -1,42 +1,24 @@
 /**
- * Migration CLI: `migrate.ts up | down | status`.
- * Shares config loading with the server, so it works the same locally and in a deploy job.
+ * Production migration runner: `node dist/migrate.js`, run by the Release workflow as a
+ * one-off task with the release's own image, before the new code is deployed.
+ *
+ * It is knex's `migrate:latest`, without the CLI (the image has no node_modules). The
+ * migrations are compiled next to this file, into dist/migrations/*.mjs, and found the
+ * same way the CLI finds them in development. Only `latest`: migrations go forward in
+ * production, never down (see docs/ci-cd.md).
  */
+import { fileURLToPath } from 'node:url';
 import { envSource, loadConfig } from '../config';
-import { createDb } from './knex';
-
-const command = process.argv[2];
+import { createDb, migrationsConfig } from './knex';
 
 const run = async (): Promise<void> => {
   const config = await loadConfig([envSource()]);
   const db = createDb(config.db);
   try {
-    switch (command) {
-      case 'up': {
-        const [batch, applied] = (await db.migrate.latest()) as [number, string[]];
-        console.log(
-          applied.length ? `Batch ${batch}: ${applied.join(', ')}` : 'Already up to date',
-        );
-        break;
-      }
-      case 'down': {
-        const [batch, reverted] = (await db.migrate.rollback()) as [number, string[]];
-        console.log(
-          reverted.length
-            ? `Rolled back batch ${batch}: ${reverted.join(', ')}`
-            : 'Nothing to roll back',
-        );
-        break;
-      }
-      case 'status': {
-        const [done, pending] = (await db.migrate.list()) as [{ name: string }[], string[]];
-        console.log(`Applied: ${done.map((m) => m.name).join(', ') || '-'}`);
-        console.log(`Pending: ${pending.join(', ') || '-'}`);
-        break;
-      }
-      default:
-        throw new Error(`Usage: migrate <up|down|status>, got "${command ?? ''}"`);
-    }
+    const [batch, applied] = (await db.migrate.latest(
+      migrationsConfig(fileURLToPath(new URL('./migrations', import.meta.url)), 'mjs'),
+    )) as [number, string[]];
+    console.log(applied.length ? `Batch ${batch}: ${applied.join(', ')}` : 'Already up to date');
   } finally {
     await db.destroy();
   }
