@@ -7,7 +7,7 @@ const setup = () => {
   const page: TasksPage = { data: [], nextToken: 'next' };
   const getTasks = jest.fn<TaskRepo['getTasks']>().mockResolvedValue(page);
   const taskRepository: TaskRepo = { getTasks, createTask: jest.fn<TaskRepo['createTask']>() };
-  let logger: { [K in keyof Logger]: jest.Mock<Logger[K]> } = {
+  const logger: { [K in keyof Logger]: jest.Mock<Logger[K]> } = {
     debug: jest.fn(),
     info: jest.fn(),
     warn: jest.fn(),
