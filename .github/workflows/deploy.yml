@@ -1,0 +1,112 @@
+# Deploys an existing release by tag: no rebuild, no migrations.
+#   - Release calls it for each new tag, and again with the previous tag to roll back.
+#   - Run it by hand (Actions -> Deploy -> Run workflow) to roll back or forward to any tag.
+#
+# It runs the image built for that tag and serves the UI uploaded for it, on the current
+# infrastructure (the CDK code of the branch this runs from, normally main). Infrastructure
+# changes are rolled back with a revert PR, never by redeploying an old template: that could
+# delete resources that were added since. Migrations are not run: they are forward-only and
+# backward-compatible, so an older release runs fine on a newer schema.
+# See docs/ci-cd.md.
+name: Deploy
+run-name: Deploy ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy, e.g. v20261207.42
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ steps.stack.outputs.app_url }}
+    # One deploy at a time; a rollback queues behind the deploy it replaces.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the input
+        run: |
+          if [ "${{ vars.DEPLOY_ENABLED }}" != 'true' ]; then
+            echo "::error::Deploys are disabled: set DEPLOY_ENABLED=true on the production environment."
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]{8}\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag (vYYYYMMDD.N)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Read the stack outputs
+        id: stack
+        run: .github/scripts/stack-outputs.sh
+
+      # Fail before touching anything if the release is incomplete.
+      - name: Check the release artifacts exist
+        run: |
+          aws ecr describe-images --repository-name "$ECR_REPOSITORY_NAME" \
+            --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageTags' --output text
+          aws s3api head-object --bucket "$WEB_BUCKET_NAME" \
+            --key "releases/$TAG/index.html" > /dev/null
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # The ECS service rolls to the new task definition; CDK waits until it is stable, and the
+      # deployment circuit breaker rolls the service back if new tasks keep failing health checks.
+      - name: Deploy the stack
+        working-directory: infra
+        run: npx cdk deploy DftmStack --require-approval never --context "imageTag=$TAG"
+
+      # The API goes first: it stays compatible with the previous UI, not the other way round.
+      - name: Publish the UI
+        run: |
+          bucket="$WEB_BUCKET_NAME"
+          # cp always copies (sync would skip an older index.html of the same size on a
+          # rollback); sync --delete then removes files the release doesn't have.
+          aws s3 cp "s3://$bucket/releases/$TAG/" "s3://$bucket/site/" --recursive --only-show-errors
+          aws s3 sync "s3://$bucket/releases/$TAG/" "s3://$bucket/site/" --delete --only-show-errors
+          aws cloudfront create-invalidation \
+            --distribution-id "$DISTRIBUTION_ID" --paths '/' '/index.html' --output text --query Invalidation.Id
+
+      - name: Smoke test
+        run: |
+          for _ in $(seq 1 12); do
+            if curl -fsS --max-time 5 "$APP_URL/api/health"; then
+              echo "Deployed **$TAG**: $APP_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$TAG is deployed but /health is not passing."
+          exit 1

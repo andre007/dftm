@@ -1,0 +1,113 @@
+# Checks every change: on push to any branch except main (Release runs this for main), on
+# pull requests, in a merge queue (if the repo ever moves to an organization), and when called
+# by Release. Required status checks: "CI / verify" and "CI / image".
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  merge_group:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same branch or PR supersedes the run in progress, but a run that
+  # belongs to a release on main is never cancelled half-way.
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Format
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      # Each workspace's `test` script runs its own tests with coverage thresholds
+      # (80% for the api), so a drop in coverage fails the build.
+      - name: Test
+        run: npm test --if-present
+
+      # Only vite bundles the UI, so this is the one place a production-only UI break shows up.
+      # The api bundle is built (and booted) by the image job.
+      - name: Build the UI
+        run: npm run build --workspace web
+
+      - name: CDK synth
+        run: npm run synth --workspace infra -- --context imageTag=ci --quiet
+
+      - name: Upload coverage
+        if: ${{ !cancelled() && hashFiles('*/coverage/lcov.info') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: '*/coverage/'
+          retention-days: 7
+
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: api/Dockerfile
+          load: true
+          push: false
+          tags: tasks-api:ci
+          build-args: SERVICE_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The bundle must boot on its own, with no node_modules in the image, and answer HTTP.
+      # No database is needed for that (the pool connects lazily), so dummy settings will do.
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 3000:3000 \
+            -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_USER=ci -e DB_PASSWORD=ci -e DB_NAME=ci \
+            tasks-api:ci
+          for _ in $(seq 1 20); do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/live || true)
+            if [ "$status" != "000" ] && [ -n "$status" ]; then
+              echo "GET /live -> $status"
+              [ "$status" -lt 500 ] && exit 0
+              break
+            fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
+
+      - name: Image size
+        run: docker image ls tasks-api:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}' >> "$GITHUB_STEP_SUMMARY"
