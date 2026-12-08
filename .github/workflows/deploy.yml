@@ -1,13 +1,6 @@
-# Deploys an existing release by tag: no rebuild, no migrations.
-#   - Release calls it for each new tag, and again with the previous tag to roll back.
-#   - Run it by hand (Actions -> Deploy -> Run workflow) to roll back or forward to any tag.
-#
-# It runs the image built for that tag and serves the UI uploaded for it, on the current
-# infrastructure (the CDK code of the branch this runs from, normally main). Infrastructure
-# changes are rolled back with a revert PR, never by redeploying an old template: that could
-# delete resources that were added since. Migrations are not run: they are forward-only and
-# backward-compatible, so an older release runs fine on a newer schema.
-# See docs/ci-cd.md.
+# Deploys an existing release tag: its image and UI on the current infrastructure (the CDK
+# code of the branch this runs from). No rebuild, no migrations. Called by Release; run it
+# by hand to roll back or forward to any tag.
 name: Deploy
 run-name: Deploy ${{ inputs.tag }}
 
@@ -35,7 +28,6 @@ jobs:
     environment:
       name: production
       url: ${{ steps.stack.outputs.app_url }}
-    # One deploy at a time; a rollback queues behind the deploy it replaces.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
