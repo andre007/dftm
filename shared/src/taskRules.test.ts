@@ -1,8 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
-import { applyNormalizationRules, InvalidTextError } from '@dftm/shared';
-import { DESCRIPTION_MAX_LENGTH, DESCRIPTION_RULES, TITLE_MAX_LENGTH, TITLE_RULES } from './task';
+import { applyNormalizationRules, InvalidTextError } from './normalize';
+import { DESCRIPTION_RULES, TITLE_RULES } from './taskRules';
+import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from './text';
 
-// The individual rules are tested in shared/src/normalize.test.ts. These check that the task
+// The individual rules are tested in normalize.test.ts. These check that the task
 // policies wire the right rules, in the right order, with the right limits and messages.
 
 const title = (value: string) => applyNormalizationRules(value, TITLE_RULES);
