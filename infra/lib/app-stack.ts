@@ -16,7 +16,6 @@ import {
   aws_rds as rds,
   aws_s3 as s3,
   aws_secretsmanager as secretsmanager,
-  custom_resources as cr,
   type StackProps,
 } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
@@ -101,7 +100,6 @@ export class AppStack extends Stack {
       taskSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       assignPublicIp: true,
       publicLoadBalancer: true,
-      openListener: false,
       taskImageOptions: {
         image,
         containerName: 'api',
@@ -123,29 +121,7 @@ export class AppStack extends Stack {
     });
     api.targetGroup.setAttribute('deregistration_delay.timeout_seconds', '30');
 
-    const cloudFrontPrefixList = new cr.AwsCustomResource(this, 'CloudFrontPrefixList', {
-      onUpdate: {
-        service: 'EC2',
-        action: 'DescribeManagedPrefixLists',
-        parameters: {
-          Filters: [
-            { Name: 'prefix-list-name', Values: ['com.amazonaws.global.cloudfront.origin-facing'] },
-          ],
-        },
-        physicalResourceId: cr.PhysicalResourceId.of('cloudfront-origin-facing'),
-        outputPaths: ['PrefixLists.0.PrefixListId'],
-      },
-      policy: cr.AwsCustomResourcePolicy.fromSdkCalls({
-        resources: cr.AwsCustomResourcePolicy.ANY_RESOURCE,
-      }),
-      installLatestAwsSdk: false,
-    });
-    api.loadBalancer.connections.allowFrom(
-      ec2.Peer.prefixList(cloudFrontPrefixList.getResponseField('PrefixLists.0.PrefixListId')),
-      ec2.Port.tcp(80),
-      'CloudFront origin-facing',
-    );
-
+    // The ALB is public, but forwards only requests carrying CloudFront's secret header.
     const originVerify = new secretsmanager.Secret(this, 'OriginVerifySecret', {
       description: `${ORIGIN_VERIFY_HEADER} header value, sent by CloudFront to the ALB`,
       generateSecretString: { passwordLength: 40, excludePunctuation: true },

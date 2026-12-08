@@ -1,13 +1,11 @@
-# Checks every change: on push to any branch except main (Release runs this for main), on
-# pull requests, in a merge queue (if the repo ever moves to an organization), and when called
-# by Release. Required status checks: "CI / verify" and "CI / image".
+# Push to any branch except main, pull requests, and called by Release for main.
+# Required status checks: "verify" and "image".
 name: CI
 
 on:
   push:
     branches-ignore: [main]
   pull_request:
-  merge_group:
   workflow_call:
 
 permissions:
