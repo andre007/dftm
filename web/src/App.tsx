@@ -1,3 +1,10 @@
+import { Layout } from './layout/Layout';
+import { TasksContainer } from './tasks/TasksContainer';
+
 export function App() {
-  return <h1>Tasks</h1>;
+  return (
+    <Layout>
+      <TasksContainer />
+    </Layout>
+  );
 }
