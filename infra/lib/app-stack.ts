@@ -42,7 +42,6 @@ export class AppStack extends Stack {
       ],
     });
 
-
     const repository = new ecr.Repository(this, 'ApiRepository', {
       imageTagMutability: ecr.TagMutability.IMMUTABLE,
       imageScanOnPush: true,
@@ -50,7 +49,6 @@ export class AppStack extends Stack {
       removalPolicy: RemovalPolicy.DESTROY,
       emptyOnDelete: true,
     });
-
 
     const db = new rds.DatabaseInstance(this, 'Database', {
       engine: rds.DatabaseInstanceEngine.postgres({ version: rds.PostgresEngineVersion.VER_17 }),
@@ -94,7 +92,6 @@ export class AppStack extends Stack {
     };
 
     const cluster = new ecs.Cluster(this, 'Cluster', { vpc });
-
 
     const api = new ecsPatterns.ApplicationLoadBalancedFargateService(this, 'Api', {
       cluster,

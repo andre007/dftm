@@ -1,6 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-
 export const queryRoutes: FastifyPluginAsync[] = [];
 export const commandRoutes: FastifyPluginAsync[] = [];
 
