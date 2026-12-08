@@ -1,6 +1,4 @@
 import { fastifyAwilixPlugin } from '@fastify/awilix';
-import { NEXT_TOKEN_HEADER } from '@dftm/shared';
-import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { LogController, type FastifyInstance, type FastifyPluginAsync } from 'fastify';
@@ -42,14 +40,6 @@ export const buildApp = async ({
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler(notFoundHandler);
   await app.register(helmet);
-  if (config.cors.origins.length > 0) {
-    // Only needed if the UI is served from another origin. Browsers hide custom response
-    // headers cross-origin unless they are listed in Access-Control-Expose-Headers.
-    await app.register(cors, {
-      origin: config.cors.origins,
-      exposedHeaders: [NEXT_TOKEN_HEADER],
-    });
-  }
   const container = createAppContainer(config, app.log);
   if (overrides) override(container, overrides);
   await app.register(fastifyAwilixPlugin, {

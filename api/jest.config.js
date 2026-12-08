@@ -25,6 +25,7 @@ export default {
     '!api/src/test/**',
     '!api/src/entrypoints/**',
     '!api/src/db/migrate.ts',
+    '!api/src/db/knexfile.ts',
     '!api/src/db/migrations/**',
   ],
   coverageDirectory: '<rootDir>/api/coverage',

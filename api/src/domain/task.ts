@@ -1,3 +1,16 @@
+import {
+  DESCRIPTION_MAX_LENGTH,
+  maxLength,
+  nfc,
+  noControlChars,
+  normalizeLineEndings,
+  requireVisible,
+  TITLE_MAX_LENGTH,
+  trim,
+  wellFormed,
+  type NormalizationRule,
+} from '@dftm/shared';
+
 export interface Task {
   id: string;
   title: string;
@@ -7,6 +20,29 @@ export interface Task {
 
 // Limits live in the shared contract so the UI enforces the same numbers.
 export { DESCRIPTION_MAX_LENGTH, PAGE_SIZE_MAX, TITLE_MAX_LENGTH } from '@dftm/shared';
+
+// Order matters: wellFormed before nfc/trim (they can't repair it), maxLength after them.
+export const TITLE_RULES: readonly NormalizationRule[] = [
+  wellFormed(),
+  nfc(),
+  trim(),
+  noControlChars({ problem: 'must be a single line without control characters' }),
+  requireVisible(),
+  maxLength(TITLE_MAX_LENGTH),
+];
+
+export const DESCRIPTION_RULES: readonly NormalizationRule[] = [
+  wellFormed(),
+  normalizeLineEndings(),
+  nfc(),
+  trim(),
+  noControlChars({
+    allow: '\n\t',
+    problem: 'must not contain control characters other than newline and tab',
+  }),
+  requireVisible(),
+  maxLength(DESCRIPTION_MAX_LENGTH),
+];
 
 export interface CreateTaskDto {
   title: string;

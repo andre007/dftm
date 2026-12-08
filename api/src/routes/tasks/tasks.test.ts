@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { InvalidCursorError, TaskValidationError, type Task } from '../../domain/task';
 import { buildTestApp, type TestApp } from '../../test/app';
-import { testConfig } from '../../test/fixtures';
 
 const task: Task = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -124,17 +123,11 @@ describe('POST /tasks', () => {
     });
   });
 
+  // The route schema checks shape only.
   it.each([
     ['a missing title', {}, /must have required properties title/],
-    ['an empty title', { title: '' }, /title must not have fewer than 1 characters/],
-    ['a whitespace-only title', { title: '   ' }, /body\/title must contain visible characters/],
     ['a non-string title', { title: 42 }, /title must be string/],
-    [
-      'a too long title',
-      { title: 'x'.repeat(201) },
-      /title must not have more than 200 characters/,
-    ],
-    ['a too long description', { title: 'a', description: 'x'.repeat(1025) }, /description/],
+    ['a non-string description', { title: 'a', description: 42 }, /description/],
     ['an unknown field', { title: 'a', done: true }, /must not have additional properties/],
   ])('rejects %s with 400', async (_label, payload, message) => {
     const res = await post(payload);
@@ -196,37 +189,38 @@ describe('POST /tasks', () => {
     expect(t.repo.createTask).toHaveBeenCalledWith({ title: 'a' });
   });
 
-  // The shared schema rejects these before the use case runs ("body/..." comes from the
-  // schema; the use case's own messages have no prefix).
+  // Content and length rules run in the use case.
   it.each([
-    ['an empty description', { title: 'a', description: '' }, 'body/description must not be empty'],
+    ['an empty title', { title: '' }, 'title must contain visible characters'],
+    ['a whitespace-only title', { title: '   ' }, 'title must contain visible characters'],
+    ['an invisible-only title', { title: '\u200b' }, 'title must contain visible characters'],
     [
-      'a whitespace-only description',
-      { title: 'a', description: '  \n ' },
-      'body/description must contain visible characters',
+      'a multi-line title',
+      { title: 'line 1\nline 2' },
+      'title must be a single line without control characters',
+    ],
+    ['a lone surrogate', { title: '\ud800' }, 'title contains invalid Unicode'],
+    ['a too long title', { title: 'x'.repeat(201) }, 'title must be at most 200 characters'],
+    [
+      'an empty description',
+      { title: 'a', description: '' },
+      'description must contain visible characters',
     ],
     [
       'a NUL in the description',
       { title: 'a', description: 'a\u0000' },
-      'body/description must not contain control characters other than newline and tab',
+      'description must not contain control characters other than newline and tab',
     ],
     [
-      'a NUL in the title',
-      { title: 'a\u0000b' },
-      'body/title must be a single line without control characters',
+      'a too long description',
+      { title: 'a', description: 'x'.repeat(1025) },
+      'description must be at most 1024 characters',
     ],
-    ['a lone surrogate', { title: '\ud800' }, 'body/title contains invalid Unicode'],
-    ['an invisible-only title', { title: '\u200b' }, 'body/title must contain visible characters'],
-    [
-      'a multi-line title',
-      { title: 'line 1\nline 2' },
-      'body/title must be a single line without control characters',
-    ],
-  ])('rejects %s early with a clear 400', async (_label, payload, message) => {
+  ])('rejects %s with a 400 naming the field', async (_label, payload, message) => {
     const res = await post(payload);
 
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message).toMatch(message);
+    expect(res.json<{ message: string }>().message).toBe(message);
     expect(t.repo.createTask).not.toHaveBeenCalled();
   });
 
@@ -248,20 +242,22 @@ describe('POST /tasks', () => {
     expect(res.json<{ message: string }>().message).toBe('title must not be blank');
   });
 
-  it('maps a database check violation to 400', async () => {
+  it('maps a database "value too long" error to 400', async () => {
     t.repo.createTask.mockRejectedValue(
-      Object.assign(new Error('violates check'), { code: '23514' }),
+      Object.assign(new Error('value too long for type character varying(200)'), {
+        code: '22001',
+      }),
     );
 
     const res = await post({ title: 'a' });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message).toBe('Request violates a data constraint');
+    expect(res.json<{ message: string }>().message).toBe('Value too long');
   });
 });
 
 describe('CORS', () => {
-  it('is off by default', async () => {
+  it('is off: the API is same-origin by design', async () => {
     t.repo.getTasks.mockResolvedValue({ data: [], nextToken: 'abc' });
 
     const res = await t.app.inject({
@@ -271,22 +267,5 @@ describe('CORS', () => {
     });
 
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
-  });
-
-  it('when origins are configured, allows them and exposes the token header', async () => {
-    await t.app.close();
-    t = await buildTestApp({
-      config: { ...testConfig, cors: { origins: ['https://ui.example.com'] } },
-    });
-    t.repo.getTasks.mockResolvedValue({ data: [], nextToken: 'abc' });
-
-    const res = await t.app.inject({
-      method: 'GET',
-      url: '/tasks',
-      headers: { origin: 'https://ui.example.com' },
-    });
-
-    expect(res.headers['access-control-allow-origin']).toBe('https://ui.example.com');
-    expect(res.headers['access-control-expose-headers']).toBe('x-next-token');
   });
 });

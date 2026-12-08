@@ -38,7 +38,8 @@
     "db:down": "docker compose down",
     "db:migrate": "npm run db:migrate -w api",
     "db:rollback": "npm run db:rollback -w api",
-    "db:status": "npm run db:status -w api"
+    "db:status": "npm run db:status -w api",
+    "db:make": "npm run db:make -w api --"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

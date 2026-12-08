@@ -3,9 +3,8 @@ import type { ApiError } from '@dftm/shared';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { InvalidCursorError, TaskValidationError } from '../domain/task';
 
-// Postgres errors that mean "the client sent bad data", not "the server broke".
+// Postgres errors that mean "the client sent bad data", not "the server broke". Validation
 const PG_CLIENT_ERRORS: Record<string, string> = {
-  '23514': 'Request violates a data constraint',
   '22001': 'Value too long',
 };
 

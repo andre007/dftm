@@ -7,7 +7,6 @@ export const testConfig: AppConfig = {
   service: { name: 'tasks-api', version: 'test' },
   logging: {},
   server: { host: '127.0.0.1', port: 0 },
-  cors: { origins: [] },
   db: {
     host: 'localhost',
     port: 5432,

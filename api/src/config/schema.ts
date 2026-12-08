@@ -30,10 +30,6 @@ export const ConfigSchema = Type.Object({
     host: Type.String({ default: '0.0.0.0' }),
     port: Type.Integer({ minimum: 1, maximum: 65535, default: 3000 }),
   }),
-  cors: Type.Object({
-    // Empty (default): CORS is off and only same-origin browsers can call the API.
-    origins: Type.Array(Type.String({ minLength: 1 }), { default: [] }),
-  }),
   db: Type.Object({
     host: Type.String({ minLength: 1 }),
     port: Type.Integer({ minimum: 1, maximum: 65535, default: 5432 }),

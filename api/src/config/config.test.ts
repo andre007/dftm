@@ -19,7 +19,6 @@ describe('loadConfig', () => {
       server: { host: '0.0.0.0', port: 8080 },
       service: { name: 'tasks-api', version: 'dev' },
       logging: {},
-      cors: { origins: [] },
       db: {
         host: 'db',
         port: 5432,
@@ -30,14 +29,6 @@ describe('loadConfig', () => {
         pool: { min: 0, max: 3 },
       },
     });
-  });
-
-  it('parses CORS_ORIGINS as a comma-separated list, ignoring blanks', async () => {
-    const config = await loadConfig([
-      envSource({ ...minimalEnv, CORS_ORIGINS: ' https://a.example.com, ,http://localhost:5173 ' }),
-    ]);
-
-    expect(config.cors.origins).toEqual(['https://a.example.com', 'http://localhost:5173']);
   });
 
   it('lets later sources win, without undefined erasing earlier values', async () => {

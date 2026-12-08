@@ -13,8 +13,10 @@ Paging is optional and uses response headers, so a plain `GET /tasks` behaves li
   `?nextToken=<value>` to get the next page. On the last page the header is absent.
 - The token is opaque. A malformed one gets `400 Bad Request`.
 
-If the UI is served from a different origin, set `CORS_ORIGINS` (comma-separated). That enables
-CORS and exposes `X-Next-Token` to the browser. CORS is off by default.
+The API is **same-origin by design, so there is no CORS.** In AWS, CloudFront serves the UI and
+the API (under `/api`) from one host; locally the Vite dev server proxies `/api` the same way.
+Browsers never call the API cross-origin, so it sends no `Access-Control-*` headers, which is
+also less to discover. CORS would only come back if another frontend domain had to call it.
 
 ## Observability: logging
 

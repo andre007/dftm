@@ -10,14 +10,15 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --coverage",
     "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
-    "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate.ts up",
-    "db:rollback": "tsx --env-file-if-exists=../.env src/db/migrate.ts down",
-    "db:status": "tsx --env-file-if-exists=../.env src/db/migrate.ts status"
+    "knex": "NODE_OPTIONS='--import tsx' knex --knexfile src/db/knexfile.ts",
+    "db:migrate": "npm run knex -- migrate:latest",
+    "db:rollback": "npm run knex -- migrate:rollback",
+    "db:status": "npm run knex -- migrate:list",
+    "db:make": "npm run knex -- migrate:make"
   },
   "dependencies": {
     "@dftm/shared": "*",
     "@fastify/awilix": "^8.3.2",
-    "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/type-provider-typebox": "^6.3.0",
     "awilix": "^14.0.1",

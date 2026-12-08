@@ -39,7 +39,7 @@ prepare ─► publish ──────┴─► migrate ─► deploy ─┬�
 3. **publish**: pushes the image to ECR tagged with the release tag and the commit SHA, and
    uploads the UI build to `s3://<bucket>/releases/<tag>/`. Every release keeps its own UI
    copy, so a rollback copies files instead of rebuilding.
-4. **migrate**: runs `migrate.js up` from the new image as a one-off ECS task, before any new
+4. **migrate**: runs `migrate.js` from the new image as a one-off ECS task, before any new
    code serves traffic (see [Migrations](#migrations)).
 5. **deploy**: calls `deploy.yml` with the new tag.
 6. **tag**: only when everything above succeeded. So the newest tag is always what's
@@ -110,7 +110,24 @@ back with a revert PR instead.
 
 ## Migrations
 
-The question is what a rollback does with the schema. The answer is nothing: **migrations are
+**Writing them.** Migrations use knex's own workflow, with no registry to maintain:
+
+```bash
+npm run db:make -- add_task_status
+```
+
+This creates `api/src/db/migrations/<timestamp>_add_task_status.ts` with `up` and `down`.
+Locally, `npm run db:migrate`, `db:rollback` and `db:status` run the knex CLI on the
+TypeScript sources (config in `api/src/db/knexfile.ts`, reading `.env`). In the image,
+`dist/migrate.js` runs knex's `migrate.latest()` on the same files compiled to
+`dist/migrations/*.mjs`. Knex records what ran in `knex_migrations`, and
+`knex_migrations_lock` stops two runners from migrating at once.
+
+Knex stores each migration under its file name, so a local database records
+`…_create_tasks.ts` and a deployed one `…_create_tasks.mjs`. That's harmless because each
+database is only ever migrated one way; just don't point the local CLI at a deployed database.
+
+**Running them safely.** The question is what a rollback does with the schema. The answer is nothing: **migrations are
 forward-only and backward-compatible**, and deploys never run them.
 
 - **Forward-only.** Automation never runs `down`. Undoing a migration in production means
@@ -126,11 +143,11 @@ forward-only and backward-compatible**, and deploys never run them.
 
 - **Run before the code.** Release runs migrations, then deploys. During the rollout, old
   and new tasks both run against the new schema, which works because of the rule above.
-- **Rollbacks skip them.** Running the old release's `migrate up` would fail anyway: knex
+- **Rollbacks skip them.** Running the old release's migrations would fail anyway: knex
   refuses to run when the database has migrations its code doesn't know about. Since the
   schema is compatible, the old code just runs on it.
 - **Same image.** The migration task uses the release's own image
-  (`node dist/migrate.js up`), so migrations ship and are versioned with the code that
+  (`node dist/migrate.js`), so migrations ship and are versioned with the code that
   needs them.
 - **Long migrations** (big backfills, index builds on large tables) don't belong in a
   release step. `ecs wait` gives up after 10 minutes. Run them out of band, in batches,

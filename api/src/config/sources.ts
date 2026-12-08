@@ -11,11 +11,6 @@ export const envSource =
       service: { name: env.SERVICE_NAME, version: env.SERVICE_VERSION },
       logging: { bodyHmacKey: env.LOG_BODY_HMAC_KEY },
       server: { host: env.HOST, port: env.PORT },
-      cors: {
-        origins: env.CORS_ORIGINS?.split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean),
-      },
       db: {
         host: env.DB_HOST,
         port: env.DB_PORT,
