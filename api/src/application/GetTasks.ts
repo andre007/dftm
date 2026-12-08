@@ -1,20 +1,25 @@
 import { PAGE_SIZE_MAX, type TaskRepo, type TasksPage } from '../domain/task';
+import type { Logger } from './logger';
 
 interface Dependencies {
   taskRepository: TaskRepo;
+  logger: Logger;
 }
 
 export class GetTasks {
-  constructor({ taskRepository }: Dependencies) {
+  private readonly taskRepository: TaskRepo;
+  private readonly logger: Logger;
+  constructor({ taskRepository, logger }: Dependencies) {
     this.taskRepository = taskRepository;
+    this.logger = logger;
   }
 
-  private readonly taskRepository: TaskRepo;
-
   async execute(limit?: number, nextToken?: string): Promise<TasksPage> {
-    return await this.taskRepository.getTasks({
+    const taskPage = await this.taskRepository.getTasks({
       limit: Math.min(limit ?? PAGE_SIZE_MAX, PAGE_SIZE_MAX),
       nextToken,
     });
+    this.logger.info({ responseTaskCount: taskPage.data.length }, 'Responded with tasks');
+    return taskPage;
   }
 }

@@ -1,12 +1,19 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { PAGE_SIZE_MAX, type TaskRepo, type TasksPage } from '../domain/task';
 import { GetTasks } from './GetTasks';
+import type { Logger } from './logger';
 
 const setup = () => {
   const page: TasksPage = { data: [], nextToken: 'next' };
   const getTasks = jest.fn<TaskRepo['getTasks']>().mockResolvedValue(page);
   const taskRepository: TaskRepo = { getTasks, createTask: jest.fn<TaskRepo['createTask']>() };
-  return { useCase: new GetTasks({ taskRepository }), getTasks, page };
+  const logger: { [K in keyof Logger]: jest.Mock<Logger[K]> } = {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  };
+  return { useCase: new GetTasks({ taskRepository, logger }), getTasks, page };
 };
 
 describe('GetTasks', () => {
